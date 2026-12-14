@@ -53,7 +53,7 @@ test('embeds independent viewers and preserves repeated initialization', /** Mou
   const response = await page.request.get(`/Editor/Viewer?markdown=${encodeURIComponent('# Embedded\n\nOriginal content\n\n![Landscape](/images/viewer-sample.svg)')}`);
   await page.evaluate(/** Inserts two partials and initializes them through the exported API. */ async (markup) => {
     const parsed = new DOMParser().parseFromString(markup, 'text/html');
-    const partial = parsed.querySelector<HTMLElement>('[data-markdown-viewer]')!;
+    const partial = parsed.querySelector<HTMLElement>('.markdown-viewer')!;
     for (let index = 0; index < 2; index++) {
       const host = document.createElement('section');
       host.style.cssText = 'width: 320px; height: 240px;';
@@ -68,11 +68,12 @@ test('embeds independent viewers and preserves repeated initialization', /** Mou
   }, await response.text());
   await page.addStyleTag({ url: '/css/viewer.css' });
   const viewers = page.locator('[data-markdown-viewer]');
+  const readerLayouts = page.locator('.markdown-viewer');
   await expect(viewers).toHaveCount(2);
   await expect(viewers.nth(0).getByRole('heading')).toHaveText('Embedded');
   await expect(viewers.nth(1).getByRole('heading')).toHaveText('Embedded');
-  await expect(viewers.nth(0)).toHaveCSS('width', '320px');
-  await expect(viewers.nth(0)).toHaveCSS('height', '240px');
+  await expect(readerLayouts.first()).toHaveCSS('width', '320px');
+  await expect(readerLayouts.first()).toHaveCSS('height', '240px');
   for (const viewer of await viewers.all()) {
     const image = viewer.getByRole('img', { name: 'Landscape', exact: true });
     await expect(image).toHaveJSProperty('naturalWidth', 1200);
@@ -81,6 +82,22 @@ test('embeds independent viewers and preserves repeated initialization', /** Mou
   await page.getByRole('textbox', { name: 'Markdown content' }).fill('# Editor changed');
   await expect(viewers.nth(0).getByRole('heading')).toHaveText('Embedded');
   await expect(viewers.locator('script, link, [data-viewer-source]')).toHaveCount(0);
+
+  const firstToggle = readerLayouts.first().locator('summary');
+  const secondToggle = readerLayouts.last().locator('summary');
+  await expect(firstToggle).toBeHidden();
+  await expect(secondToggle).toBeHidden();
+  for (const layout of await readerLayouts.all()) {
+    await layout.evaluate(/** Widens the embedded host so its outline can be used. */ (node) => {
+      node.parentElement!.style.width = '900px';
+    });
+  }
+  const firstOutline = readerLayouts.first().getByRole('navigation', { name: 'Table of contents' });
+  await firstToggle.press('Enter');
+  await expect(secondToggle).toBeVisible();
+  await expect(readerLayouts.last().getByRole('navigation', { name: 'Table of contents' })).toBeHidden();
+  await firstOutline.getByRole('button', { name: 'Embedded' }).click();
+  await expect(viewers.first().getByRole('heading')).toBeFocused();
 });
 
 test('displays Markdown images within desktop and phone reader widths', /** Verifies loaded images retain alternative text and scale without page overflow. */ async ({ page }) => {
@@ -110,17 +127,12 @@ test('fills desktop and phone containers with internal scrolling', /** Checks lo
     await page.setViewportSize(viewport);
     await page.goto(`/Editor/Viewer?markdown=${encodeURIComponent(markdown)}`);
     const viewer = page.locator('[data-markdown-viewer]');
+    const workspace = page.locator('.markdown-viewer');
     await expect(viewer.getByRole('heading')).toBeVisible();
-    const dimensions = await viewer.evaluate(/** Measures viewer size and scrolling boundaries. */ (node) => ({
-      width: node.getBoundingClientRect().width,
-      height: node.getBoundingClientRect().height,
-      scrolls: node.scrollHeight > node.clientHeight,
-      pageWidth: document.documentElement.scrollWidth,
-    }));
-    expect(dimensions.width).toBe(viewport.width);
-    expect(dimensions.height).toBe(viewport.height);
-    expect(dimensions.pageWidth).toBe(viewport.width);
-    expect(dimensions.scrolls).toBe(true);
+    await expect(workspace).toHaveCSS('width', `${viewport.width}px`);
+    await expect(workspace).toHaveCSS('height', `${viewport.height}px`);
+    expect(await page.evaluate(/** Measures the page's horizontal extent. */ () => document.documentElement.scrollWidth)).toBe(viewport.width);
+    expect(await viewer.evaluate(/** Checks that long content scrolls inside the document region. */ (node) => node.scrollHeight > node.clientHeight)).toBe(true);
     await page.screenshot({ path: `test-results/viewer-${viewport.width}.png` });
   }
 });

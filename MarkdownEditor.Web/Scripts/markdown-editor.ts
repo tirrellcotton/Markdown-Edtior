@@ -4,6 +4,7 @@ import { headingLine, linkMarkdown, prefixedLine, replaceRange, transformLines, 
 import type { TextEdit } from './editing/formatting';
 import { EditorHistory } from './editing/history';
 import { renderPreview } from './rendering/preview';
+import { renderTableOfContents } from './rendering/table-of-contents';
 import { TableTools } from './tables/table-tools';
 import { submissionError, submitEditorContent } from './persistence/editor-api';
 import { insertCodeBlock, populateCodeLanguages } from './editing/code-blocks';
@@ -16,6 +17,7 @@ import { PaneResizer } from './pane-resizer';
 export class MarkdownEditor {
   private readonly source: HTMLTextAreaElement;
   private readonly preview: HTMLDivElement;
+  private readonly outline: HTMLElement;
   private readonly status: HTMLSpanElement;
   private readonly heading: HTMLSelectElement;
   private readonly fileInput: HTMLInputElement;
@@ -36,6 +38,7 @@ export class MarkdownEditor {
   constructor(private readonly root: HTMLElement) {
     this.source = this.find('[data-editor-element="markdown-source"]', HTMLTextAreaElement);
     this.preview = this.find('[data-editor-element="markdown-preview"]', HTMLDivElement);
+    this.outline = this.find('[data-table-of-contents]', HTMLElement);
     this.status = this.find('[data-editor-element="editor-message"]', HTMLSpanElement);
     this.heading = this.find('[data-editor-element="heading"]', HTMLSelectElement);
     this.fileInput = this.find('[data-editor-element="open-file"]', HTMLInputElement);
@@ -88,9 +91,10 @@ export class MarkdownEditor {
     }
   }
 
-  /** Refreshes the live preview, status, and undo controls after a document change. */
+  /** Refreshes the live preview, outline, status, and undo controls after a document change. */
   private refresh(): void {
     renderPreview(this.preview, this.source.value);
+    renderTableOfContents(this.outline, this.preview);
     this.formatting = formattingRanges(this.source.value);
     this.highlighting.render(this.formatting);
     const words = this.source.value.trim().match(/\S+/g)?.length ?? 0;
