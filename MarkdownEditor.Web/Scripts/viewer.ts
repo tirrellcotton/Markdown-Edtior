@@ -1,4 +1,5 @@
 import { renderPreview } from './rendering/preview';
+import { renderTableOfContents } from './rendering/table-of-contents';
 
 const initializedViewers = new WeakSet<HTMLElement>();
 
@@ -11,6 +12,8 @@ export function initializeMarkdownViewers(container: ParentNode = document): voi
     const source = root.querySelector<HTMLTextAreaElement>('[data-viewer-source]');
     if (!source) continue;
     renderPreview(root, source.value, true);
+    const outline = root.parentElement?.querySelector<HTMLElement>(':scope > .table-of-contents > [data-table-of-contents]');
+    if (outline) renderTableOfContents(outline, root);
     initializedViewers.add(root);
   }
 }

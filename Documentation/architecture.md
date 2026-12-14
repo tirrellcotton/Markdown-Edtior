@@ -35,7 +35,7 @@ Markdown Editor is a toolbar-only Markdown workspace. A native text area holds M
 
 The application is one ASP.NET Core MVC project targeting .NET 10. Its browser behavior is written in strict TypeScript and bundled into separate editor and viewer ES modules. Both use the same rendering implementation. It uses direct DOM APIs rather than a frontend component framework. There is no server-side document domain service, database, repository layer, authentication workflow, or collaborative synchronization implementation in this project.
 
-The main design choice is to treat **Markdown source as the document of record**. Preview HTML, syntax decoration, formatting state, counts, and exported plain text are derived from that source. Editing the preview does not update Markdown; it is a rendering surface, not a second editor.
+The main design choice is to treat **Markdown source as the document of record**. Preview HTML, heading navigation, syntax decoration, formatting state, counts, and exported plain text are derived from that source. Editing the preview does not update Markdown; it is a rendering surface, not a second editor.
 
 ```mermaid
 flowchart LR
@@ -74,6 +74,7 @@ MarkdownEditor.Web/
   Views/Editor/Viewer.cshtml         Complete read-only host document
   Views/Shared/_MarkdownEditor.cshtml
   Views/Shared/_MarkdownViewer.cshtml
+  Views/Shared/_TableOfContents.cshtml
   Views/_ViewImports.cshtml          Razor imports/tag helper setup
   Scripts/
     editor.ts                       Bundle entry and public API
@@ -82,7 +83,7 @@ MarkdownEditor.Web/
     pane-resizer.ts                 Pointer/keyboard resizing of editor panes
     dom.ts                          Typed required-element lookup
     editing/                        Source transforms, image dialog, history
-    rendering/                      Preview, Mermaid diagrams, source colors, extraction
+    rendering/                      Preview, heading navigation, Mermaid diagrams, source colors, extraction
     persistence/                    localStorage and Axios submission
     tables/                         Table model, operations, and controls
     tests/                          Browser integration tests
@@ -106,7 +107,7 @@ MarkdownEditor.Web/
 | Module | Responsibility | Main output or side effect |
 |---|---|---|
 | [`editor.ts`](../MarkdownEditor.Web/Scripts/editor.ts) | Finds component roots, initializes each once, exports integration functions | `MarkdownEditor` instances and public functions |
-| [`viewer.ts`](../MarkdownEditor.Web/Scripts/viewer.ts) | Renders each server-supplied reader root once | Read-only document DOM; exported `initializeMarkdownViewers` |
+| [`viewer.ts`](../MarkdownEditor.Web/Scripts/viewer.ts) | Renders each server-supplied reader and outline once | Read-only document and navigation DOM; exported `initializeMarkdownViewers` |
 | [`markdown-editor.ts`](../MarkdownEditor.Web/Scripts/markdown-editor.ts) | Coordinates controls, events, refreshes, dialogs, file operations, and sending | Changes to source and derived UI |
 | [`dom.ts`](../MarkdownEditor.Web/Scripts/dom.ts) | Checks that required elements exist and have the expected DOM type | Typed element or an explicit error |
 | [`pane-resizer.ts`](../MarkdownEditor.Web/Scripts/pane-resizer.ts) | Owns one divider's pointer capture, keyboard controls, and split ratio | Grid sizing variables and separator accessibility values |
@@ -116,6 +117,7 @@ MarkdownEditor.Web/
 | [`code-blocks.ts`](../MarkdownEditor.Web/Scripts/editing/code-blocks.ts) | Defines language choices and inserts safe backtick fences | Language options and `TextEdit` |
 | [`image-dialog.ts`](../MarkdownEditor.Web/Scripts/editing/image-dialog.ts) | Owns image form, URL validation, and saved selection | Escaped image Markdown through an undoable `TextEdit` |
 | [`preview.ts`](../MarkdownEditor.Web/Scripts/rendering/preview.ts) | Parses and sanitizes Markdown, decorates links, and optionally disables controls | Editor preview or read-only document DOM |
+| [`table-of-contents.ts`](../MarkdownEditor.Web/Scripts/rendering/table-of-contents.ts) | Builds a nested list from sanitized headings and handles navigation | Instance-scoped heading navigation |
 | [`diagrams.ts`](../MarkdownEditor.Web/Scripts/rendering/diagrams.ts) | Lazily renders mounted Mermaid fences after a typing pause | Isolated SVG images or readable source with errors |
 | [`code-highlighting.ts`](../MarkdownEditor.Web/Scripts/rendering/code-highlighting.ts) | Highlights programming languages within preview code blocks | Sanitized highlighting spans |
 | [`source-highlighting.ts`](../MarkdownEditor.Web/Scripts/rendering/source-highlighting.ts) | Mirrors source with syntax colors and full-width code backgrounds | Decorative layers beside the native input |
@@ -188,11 +190,11 @@ At render time, the partial creates a GUID-based editor ID. Labels, dialog refer
 
 JavaScript generally finds controls by `data-editor-element`, scoped to the editor root. This is separate from CSS presentation classes and generated IDs. Renaming one of those data values requires updating its TypeScript lookup and tests. [`element()`](../MarkdownEditor.Web/Scripts/dom.ts) throws when a required element is missing or has the wrong DOM type, making a broken markup contract visible during initialization.
 
-The component contains a toolbar, source and preview sections separated by a focusable resize handle, status footer, hidden file input, link and image dialogs, table picker, and table dialog. The `pane-resizer` element has a separator role, vertical orientation, minimum/maximum/current percentage values, and references the source pane through `aria-controls` and its heading through `aria-labelledby`. Pane IDs use the instance prefix. The `image` toolbar command opens the image dialog using the same visual classes as the link dialog. Table-size buttons, language options, and table-cell inputs are populated by JavaScript.
+The component contains a toolbar, source and preview sections separated by a focusable resize handle, a table of contents, status footer, hidden file input, link and image dialogs, table picker, and table dialog. The `pane-resizer` element has a separator role, vertical orientation, minimum/maximum/current percentage values, and references the source pane through `aria-controls` and its heading through `aria-labelledby`. Pane IDs use the instance prefix. The `image` toolbar command opens the image dialog using the same visual classes as the link dialog. Table-size buttons, language options, and table-cell inputs are populated by JavaScript.
 
 ### Read-only partial contract
 
-[`_MarkdownViewer.cshtml`](../MarkdownEditor.Web/Views/Shared/_MarkdownViewer.cshtml) accepts a string model and contains no resource imports. Its root has `data-markdown-viewer`, `.markdown-viewer`, and `.editor__preview`, with a named, keyboard-focusable region. A hidden textarea marked `data-viewer-source` carries Razor-encoded Markdown until initialization; a `noscript` message explains the JavaScript requirement. The source textarea is replaced by rendered content, so the initialized partial exposes no Markdown source input.
+[`_MarkdownViewer.cshtml`](../MarkdownEditor.Web/Views/Shared/_MarkdownViewer.cshtml) accepts a string model and contains no resource imports. Its `.markdown-viewer` wrapper contains the outline and a named, keyboard-focusable document region marked `data-markdown-viewer` and `.editor__preview`. A hidden textarea marked `data-viewer-source` carries Razor-encoded Markdown until initialization; a `noscript` message explains the JavaScript requirement. The source textarea is replaced by rendered content, so the initialized partial exposes no Markdown source input.
 
 [`Viewer.cshtml`](../MarkdownEditor.Web/Views/Editor/Viewer.cshtml) supplies a full-height host and loads `editor.css`, `viewer.css`, and `viewer.js`. Embedded hosts load those resources once and give their containing element a height. The partial fills that width and height and scrolls internally. It needs neither Bootstrap Icons nor source-highlighting CSS, antiforgery fields, or storage keys.
 
@@ -226,7 +228,7 @@ The constructor also creates a root-scoped `PaneResizer`. Its split ratio starts
 
 For multiple editors, choose distinct storage keys. Their UI state is independent, but two instances using the default `markdown-editor.draft.v1` key write the same browser draft slot. Dynamically inserting a new partial also requires an explicit `initializeMarkdownEditors(newRoot)` call; there is no mutation observer that automatically discovers new roots.
 
-The independent `viewer.ts` entry calls `initializeMarkdownViewers()` on module load. Its own WeakSet prevents duplicate rendering. Initialization reads each root's encoded source textarea and calls `renderPreview(root, markdown, true)`. It creates no editor, history, syntax mirror, draft storage, or submission handlers. Dynamically inserted readers require `initializeMarkdownViewers(container)`; the container itself is included when it is a reader root. Readers and editors can coexist on one page.
+The independent `viewer.ts` entry calls `initializeMarkdownViewers()` on module load. Its own WeakSet prevents duplicate rendering. Initialization reads each region's encoded source textarea, calls `renderPreview(root, markdown, true)`, and fills the adjacent outline. It creates no editor, history, syntax mirror, draft storage, or submission handlers. Dynamically inserted readers require `initializeMarkdownViewers(container)`; the container itself is included when it is a reader region. Readers and editors can coexist on one page.
 
 ## 6. Document state and editing lifecycle
 
@@ -267,6 +269,7 @@ flowchart TD
   Undo[Undo or redo] --> Restore[Restore stored text and selection]
   Restore --> Refresh
   Refresh --> Preview[Render sanitized preview]
+  Preview --> Outline[Rebuild table of contents]
   Refresh --> Ranges[Parse formatting ranges]
   Ranges --> Mirror[Render source syntax mirror]
   Refresh --> Counts[Update counts and history buttons]
@@ -274,7 +277,7 @@ flowchart TD
   Refresh --> Selection[Update caret and active formatting]
 ```
 
-The actual refresh order is preview, formatting ranges, source highlighting, counts, draft-save status, undo/redo buttons, and selection state. A selection-only event updates caret position, heading selection, active formatting buttons, and remembered selection without rerendering the entire preview.
+The actual refresh order is preview, table of contents, formatting ranges, source highlighting, counts, draft-save status, undo/redo buttons, and selection state. A selection-only event updates caret position, heading selection, active formatting buttons, and remembered selection without rerendering the entire preview.
 
 Word count is the number of non-whitespace runs, not a linguistic word tokenizer. Character count uses the JavaScript string length, so a visible character represented by a surrogate pair counts as two code units. Caret line/column uses newline boundaries and those same string offsets.
 
@@ -359,6 +362,7 @@ flowchart LR
   DOM --> Links[Set safe new-tab link attributes]
   Links --> Code[Highlight pre/code text]
   Code --> Final[Rendered preview]
+  Final --> Outline[Build outline from headings in editor or viewer]
   Final --> Fences{Mounted Mermaid fences?}
   Fences -->|Yes, after typing pause| Mermaid[Lazy local Mermaid renderer]
   Mermaid --> SVG[Sanitize SVG and isolate in image]
@@ -373,6 +377,12 @@ If a known language is declared, it highlights with that language and `ignoreIll
 The source-code theme and preview-code theme are independent. The preview currently uses a dark code-block background with language-token colors in `editor.css`. This does not imply that source code inside Markdown fences receives the same programming-language token colors.
 
 The empty-preview class is toggled using whether the Markdown trims to an empty string. The visible empty message is supplied by CSS rather than inserting document content.
+
+### Table of contents
+
+[`_TableOfContents.cshtml`](../MarkdownEditor.Web/Views/Shared/_TableOfContents.cshtml) supplies a native disclosure and a named navigation landmark outside the rendered Markdown. After the editor refreshes or the viewer initializes, `renderTableOfContents()` builds a nested list from that instance's sanitized H1–H6 elements. Skipped levels attach to the nearest preceding higher-level heading. Entry labels are plain text, with alternative text for inline images. Heading references let repeated labels jump to the correct element.
+
+An entry opens any enclosing document disclosures, moves focus to the rendered heading, and scrolls it into view. Each outline preserves its disclosure state during an edit. The outline and its controls stay outside the rendered HTML used for exports and submission.
 
 ### Mermaid charts and diagrams
 
@@ -397,6 +407,7 @@ flowchart LR
   Sanitize --> Decorate[Links and code highlighting]
   Decorate --> Disable[Disable embedded form controls]
   Disable --> Reader[Read-only document DOM]
+  Reader --> Outline[Build outline from sanitized headings]
 ```
 
 Markdown image syntax produces sanitized `img` elements in both the editor preview and reader; image display uses the same rendering path. `.editor__preview img` constrains width to the container and preserves aspect ratio with `height: auto`. Relative URLs resolve against the host page, while absolute URLs load from their specified origin. The Debug sample references the local [`viewer-sample.svg`](../MarkdownEditor.Web/wwwroot/images/viewer-sample.svg), so it can demonstrate image display without a third-party service.
@@ -620,6 +631,8 @@ The editor is a vertical flex container: toolbar at the top, flexible panes in t
 
 The divider has a visible grip, resize cursor, hover/focus states, and `touch-action: none` for direct pointer manipulation. Left/Right arrows adjust the source share by five percentage points, Home/End select the limits, and double-click restores 50/50. ARIA values track the current share and report both pane percentages. Resizing preserves document text, selection, and undo history; separate editors have independent splits.
 
+The shared workspace gives the outline a right-hand track outside the resizable pane grid. A container query hides it and gives the document the full workspace at widths of 820px or less, including in narrow embedded hosts. The disclosure starts collapsed and retains its state when the workspace crosses the breakpoint. Expanded outlines scroll independently when their heading lists exceed the available space.
+
 At widths up to 900px, toolbar gaps/padding tighten, text labels and hints reduce, and pane padding shrinks. At widths up to 560px, the panes stack vertically with minimum row heights, the divider is hidden, the preview border moves to the top, and status content is simplified. A focused divider returns focus to the source when it becomes hidden. Returning to desktop restores the previous split. The table picker uses a fixed position on narrow layouts; dialogs and their internal grids have constrained sizes and scrolling.
 
 The preview defines its own `--preview-*` tokens, while source syntax defines `--syntax-*` tokens in `editor-syntax.css`. Keep those responsibilities separate when changing a theme. The component declares a light color scheme; there is no theme-toggle state machine.
@@ -728,6 +741,7 @@ The default test server builds Debug. Viewer sample-loading tests require that c
 | `pane-resizer.spec.ts` | Mouse/touch dragging, cancellation, width limits, keyboard/ARIA controls, independent instances, source-mirror alignment, desktop/phone layout |
 | `submission.spec.ts` | JSON payload, antiforgery, validation, empty documents, failures, duplicates, edits during send, content extraction |
 | `tables.spec.ts` | Table insertion, editing/canceling, contextual operations, escaped pipes, alignments, adjacent content, phones |
+| `table-of-contents.spec.ts` | Heading hierarchy, live edits and undo, keyboard navigation, repeated headings, reader isolation, narrow-width hiding |
 | `viewer.spec.ts` | Read-only formatting, sanitization, Debug sample, empty-query override, independent embedded readers, loaded images, desktop/phone sizing and scrolling |
 
 There is no numeric coverage requirement and no separate C# unit-test project in this repository. Server behavior is exercised through browser and HTTP interactions in Playwright. These tests establish behavior in the configured Chromium environment; they do not establish browser-matrix compatibility or large-document performance limits.
@@ -738,7 +752,7 @@ Use the current test run as validation evidence rather than treating a fixed tes
 
 ### Work performed per edit
 
-Every document refresh reparses the whole Markdown preview, sanitizes and replaces preview HTML, highlights preview code blocks, lexes formatting ranges, rebuilds source syntax spans, updates statistics, and synchronously saves the draft. The formatting mapper allocates a position mapping across the source's UTF-16 length. Undo snapshots also retain whole document strings.
+Every document refresh reparses the whole Markdown preview, sanitizes and replaces preview HTML, highlights preview code blocks, rebuilds the heading outline, lexes formatting ranges, rebuilds source syntax spans, updates statistics, and synchronously saves the draft. The formatting mapper allocates a position mapping across the source's UTF-16 length. Undo snapshots also retain whole document strings.
 
 Mounted Mermaid fences render asynchronously after a 150-millisecond pause, loading the renderer only when needed. Obsolete blocks are ignored, but a Mermaid render already in progress is not cancellable. Large numbers of diagrams still require browser layout work; the per-definition character/edge limits do not constitute a document-wide CPU budget.
 

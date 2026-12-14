@@ -1,6 +1,6 @@
 # Markdown Editor
 
-A toolbar-only, two-pane Markdown editor built with **ASP.NET Core MVC 10**, **TypeScript**, and **BEM CSS**. Write Markdown on the left and see a sanitized, rendered preview on the right. The compact toolbar and link dialog follow the supplied Word reference, without File, Edit, or View menus.
+A toolbar-only, two-pane Markdown editor built with **ASP.NET Core MVC 10**, **TypeScript**, and **BEM CSS**. Write Markdown on the left, see a sanitized preview on the right, and use the collapsible table of contents to jump between headings. The compact toolbar and link dialog follow the supplied Word reference, without File, Edit, or View menus.
 
 ## Branch workflow
 
@@ -55,11 +55,12 @@ MarkdownEditor.Web/
   Views/Editor/Viewer.cshtml  Read-only viewer host page
   Views/Shared/_MarkdownEditor.cshtml  Reusable editor partial
   Views/Shared/_MarkdownViewer.cshtml  Reusable reader partial (string model)
+  Views/Shared/_TableOfContents.cshtml  Shared heading navigation and disclosure
   Scripts/                   Editor/viewer entry points and editor coordinator
     pane-resizer.ts          Pointer and keyboard control of the pane divider
     editing/                 Formatting, history, image dialog, code insertion
     tables/                  Table parsing, operations, picker, and dialog
-    rendering/               Preview, Mermaid diagrams, highlighting, and content extraction
+    rendering/               Preview, heading outline, Mermaid diagrams, highlighting, and content extraction
     persistence/             Browser drafts and server submission
     tests/                   Playwright browser scenarios
   wwwroot/css/               BEM styles
@@ -87,7 +88,7 @@ Load these references once in the host view or its layout, as shown in `Views/Ed
 <script type="module" src="~/js/editor.js" asp-append-version="true"></script>
 ```
 
-The partial supplies the toolbar, panes, file input, and dialogs; the host supplies its surrounding page and resources. Give the containing element a height to control the editor's size. Editor styles are scoped to the component, and the partial generates unique IDs for its labels and dialogs. Each instance maintains its own undo history and controls.
+The partial supplies the toolbar, panes, table of contents, file input, and dialogs; the host supplies its surrounding page and resources. Give the containing element a height to control the editor's size. Editor styles are scoped to the component, and the partial generates unique IDs for its labels and dialogs. Each instance maintains its own undo history and controls.
 
 Set `ViewData["MarkdownEditorStorageKey"]` before rendering to choose a stable draft key. Use a distinct key for each editor when rendering multiple instances:
 
@@ -123,6 +124,12 @@ Load these resources once in the host view or layout:
 The partial fills its container's width and height and scrolls internally; give the container a height (for example, `height: 400px`). It displays rendered headings, tables, lists, links, images, and highlighted fenced code without a Markdown source pane, toolbar, or draft persistence. Images inserted by the editor's **Insert image** button render from the same `![description](url)` syntax and scale to fit the reader. The Debug sample includes a local landscape image for verification without an external image service. Embedded HTML controls are disabled. Markdown is Razor-encoded during transport and rendered through the same Marked, DOMPurify, and Highlight.js pipeline as the editor preview.
 
 Multiple readers can coexist with editors. Server-rendered readers initialize automatically. For dynamically inserted partials, import `initializeMarkdownViewers` from `/js/viewer.js` and call it with the containing element. Repeated initialization preserves existing readers. Browser tests cover rendering, unsafe content, empty documents, multiple readers, and desktop/phone sizing.
+
+## Table of contents
+
+Open **Table of contents** on the right of the editor or read-only viewer. It lists rendered H1–H6 headings in document order and nests each heading under the nearest preceding higher-level heading. Select an entry to jump to that heading in the preview or reader. You can use Enter or Space to expand the table of contents and activate an entry.
+
+The outline starts collapsed and is hidden when the editor or viewer container is 820px wide or less. It updates as you edit, preserves its open or closed state while you work, and shows an empty message for documents without headings. The outline is part of the interface, and your Markdown source stays as written.
 
 ## Editing
 
@@ -210,4 +217,4 @@ npx.cmd playwright install chromium
 npm.cmd test
 ```
 
-Tests start the MVC app automatically and cover live rendering, Mermaid charts and diagrams, pane resizing by mouse/touch/keyboard, draft recovery, formatting, history, links, image insertion and loading, unsafe HTML, import/export, reusable readers, the Debug viewer sample, and responsive layout. The default test server uses a Debug build; when reusing an existing server, ensure it serves the current Debug build. Desktop and phone screenshots are saved under `MarkdownEditor.Web/test-results/`. There is no numeric coverage threshold.
+Tests start the MVC app automatically and cover live rendering, heading navigation, Mermaid charts and diagrams, pane resizing by mouse/touch/keyboard, draft recovery, formatting, history, links, image insertion and loading, unsafe HTML, import/export, reusable readers, the Debug viewer sample, and responsive layout. Run `npm.cmd test -- table-of-contents.spec.ts` from the web project to check the outline in both views. The default test server uses a Debug build; when reusing an existing server, ensure it serves the current Debug build. Desktop and phone screenshots are saved under `MarkdownEditor.Web/test-results/`. There is no numeric coverage threshold.
