@@ -35,6 +35,84 @@
 .editor .toolbar__button--download { width: auto; padding: 0 12px; color: #2158b8; background: #eaf0fc; font-size: 17px; }
 .editor .toolbar__button-text { font-size: 14px; font-weight: 500; }
 
+/* The outline takes its own track, leaving the editor's split independent. */
+.document-workspace {
+  container-type: inline-size;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.editor > .document-workspace { flex: 1; }
+.document-workspace__content { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.table-of-contents {
+  grid-area: 1 / 2;
+  box-sizing: border-box;
+  width: 46px;
+  overflow: auto;
+  border-inline-start: 1px solid #e2e5e9;
+  background: #f8f9fb;
+  color: #303844;
+  font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+.table-of-contents[open] { width: 248px; }
+.table-of-contents__toggle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 47px;
+  padding: 0 16px;
+  background: #f8f9fb;
+  font-weight: 600;
+  cursor: pointer;
+}
+.table-of-contents__toggle::-webkit-details-marker { display: none; }
+.table-of-contents__toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid #69717e;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.table-of-contents:not([open]) .table-of-contents__toggle {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 16px 0;
+  writing-mode: vertical-rl;
+}
+.table-of-contents:not([open]) .table-of-contents__toggle::after { transform: rotate(135deg); }
+.table-of-contents[open] .table-of-contents__toggle { border-bottom: 1px solid #e2e5e9; }
+.table-of-contents__body { padding: 10px 8px 16px; }
+.table-of-contents__body ul { list-style: none; margin: 0; padding: 0; }
+.table-of-contents__body ul ul { margin-inline-start: 10px; padding-inline-start: 4px; border-inline-start: 1px solid #dce3ee; }
+.table-of-contents__body button {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #3c4859;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.table-of-contents__body > ul > li > button { font-weight: 600; }
+.table-of-contents__toggle:hover, .table-of-contents__body button:hover { background: #eaf0fa; color: #174da6; }
+.table-of-contents :is(summary, button):focus-visible { outline: 2px solid #235bc4; outline-offset: -2px; }
+.table-of-contents__body p { margin: 6px 8px; color: #586474; }
+
+/* Give the full workspace to the document in narrow hosts. */
+@container (max-width: 820px) {
+  .document-workspace > .table-of-contents { display: none; }
+  .document-workspace > .document-workspace__content { grid-column: 1 / -1; }
+}
+
 /* Flexible source/preview tracks; PaneResizer updates their fractional sizing variables. */
 .editor__panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, var(--editor-source-size, 1fr)) 10px minmax(0, var(--editor-preview-size, 1fr)); }
 .editor__pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
